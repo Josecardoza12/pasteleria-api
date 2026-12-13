@@ -60,8 +60,10 @@ public class SecurityConfig {
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
 
                         // ---------- Autenticación (José) ----------
+                        // S4-02: logout es público porque recibe el refresh token (el access puede estar vencido)
                         .requestMatchers(HttpMethod.POST,
-                                "/api/v1/auth/login", "/api/v1/auth/registro", "/api/v1/auth/refresh").permitAll()
+                                "/api/v1/auth/login", "/api/v1/auth/registro", "/api/v1/auth/refresh",
+                                "/api/v1/auth/logout").permitAll()
 
                         // ---------- Usuarios (José): solo administrador ----------
                         .requestMatchers("/api/v1/usuarios", "/api/v1/usuarios/**").hasRole("ADMINISTRADOR")

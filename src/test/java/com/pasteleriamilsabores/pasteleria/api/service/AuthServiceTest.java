@@ -7,6 +7,7 @@ import com.pasteleriamilsabores.pasteleria.api.dto.RegistroRequest;
 import com.pasteleriamilsabores.pasteleria.api.exception.ConflictoException;
 import com.pasteleriamilsabores.pasteleria.api.model.Rol;
 import com.pasteleriamilsabores.pasteleria.api.model.Usuario;
+import com.pasteleriamilsabores.pasteleria.api.repository.RefreshTokenRepository;
 import com.pasteleriamilsabores.pasteleria.api.repository.UsuarioRepository;
 import com.pasteleriamilsabores.pasteleria.api.security.JwtService;
 import io.jsonwebtoken.JwtException;
@@ -28,11 +29,13 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
  * S3-11: pruebas de AuthService (login, registro y renovación).
- * El repositorio y el AuthenticationManager son simulados (Mockito);
+ * S4-02: el refresh token se registra en RefreshTokenRepository y sirve una sola vez.
+ * Los repositorios y el AuthenticationManager son simulados (Mockito);
  * BCrypt y JwtService son reales para comprobar el cifrado y los tokens.
  */
 @ExtendWith(MockitoExtension.class)
@@ -46,6 +49,9 @@ class AuthServiceTest {
     @Mock
     private UsuarioRepository usuarioRepository;
 
+    @Mock
+    private RefreshTokenRepository refreshTokenRepository;
+
     private final PasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final JwtService jwtService = new JwtService(SECRETO, 15, 7);
 
@@ -54,7 +60,8 @@ class AuthServiceTest {
 
     @BeforeEach
     void preparar() {
-        authService = new AuthService(authenticationManager, usuarioRepository, passwordEncoder, jwtService);
+        authService = new AuthService(authenticationManager, usuarioRepository, passwordEncoder, jwtService,
+                refreshTokenRepository);
         admin = new Usuario("111111111", "Administrador", "Mil Sabores", "admin@gmail.com",
                 passwordEncoder.encode("admin123"), null,
                 "Región del Biobío", "Concepción", "Av. San Martín 1234", Rol.ADMINISTRADOR);
@@ -137,15 +144,29 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("Refresh con un refresh token válido entrega tokens nuevos")
+    @DisplayName("Refresh con un refresh token vigente: lo revoca y entrega tokens nuevos")
     void refreshValido() {
         when(usuarioRepository.findByCorreo("admin@gmail.com")).thenReturn(Optional.of(admin));
-        String refreshToken = jwtService.generarRefreshToken(admin);
+        // 1 = la base encontró el token vigente y lo marcó como usado
+        when(refreshTokenRepository.revocarSiVigente(eq("jti-1"), any())).thenReturn(1);
+        String refreshToken = jwtService.generarRefreshToken(admin, "jti-1");
 
         AuthResponse respuesta = authService.refrescar(new RefreshRequest(refreshToken));
 
         assertNotNull(respuesta.accessToken());
+        assertNotEquals(refreshToken, respuesta.refreshToken());           // rotación: refresh nuevo
         assertEquals("admin@gmail.com", respuesta.usuario().correo());
+    }
+
+    @Test
+    @DisplayName("Refresh reutilizado: lanza JwtException (401) y no entrega tokens")
+    void refreshReutilizado() {
+        // 0 = el token ya estaba usado o revocado
+        when(refreshTokenRepository.revocarSiVigente(eq("jti-usado"), any())).thenReturn(0);
+        String refreshToken = jwtService.generarRefreshToken(admin, "jti-usado");
+
+        assertThrows(JwtException.class, () -> authService.refrescar(new RefreshRequest(refreshToken)));
+        verify(usuarioRepository, never()).findByCorreo(any());
     }
 
     @Test

@@ -43,9 +43,21 @@ public class AuthController {
     @PostMapping("/refresh")
     @SecurityRequirements
     @Operation(summary = "Renovar tokens",
-            description = "Recibe el refreshToken y entrega tokens nuevos. 401 si venció o no es un refresh token.")
+            description = "Recibe el refreshToken y entrega un accessToken y un refreshToken nuevos. "
+                    + "Cada refreshToken sirve una sola vez (rotación): al usarlo queda revocado. "
+                    + "401 si venció, ya se usó, fue revocado o no es un refresh token.")
     public AuthResponse refrescar(@Valid @RequestBody RefreshRequest datos) {
         return authService.refrescar(datos);
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @SecurityRequirements
+    @Operation(summary = "Cerrar sesión",
+            description = "Recibe el refreshToken y lo revoca: ya no se podrá usar para renovar. "
+                    + "Responde 204 siempre, aunque el token ya estuviera vencido o revocado.")
+    public void cerrarSesion(@Valid @RequestBody RefreshRequest datos) {
+        authService.cerrarSesion(datos);
     }
 
     @GetMapping("/me")

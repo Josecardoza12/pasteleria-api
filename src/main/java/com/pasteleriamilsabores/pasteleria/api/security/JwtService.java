@@ -19,6 +19,8 @@ import java.util.Date;
  * - Access token: dura 15 minutos y viaja en cada petición (Authorization: Bearer ...).
  * - Refresh token: dura 7 días y solo sirve para pedir tokens nuevos en /auth/refresh.
  * Ambos van firmados con HMAC usando la clave jwt.secret: si alguien los modifica, la firma no calza.
+ * S4-02: cada refresh token lleva un identificador único (claim "jti") que AuthService registra
+ * en la tabla refresh_token, para que cada uno se pueda usar una sola vez.
  */
 @Service
 public class JwtService {
@@ -63,11 +65,17 @@ public class JwtService {
     }
 
     public String generarAccessToken(Usuario usuario) {
-        return generar(usuario, TIPO_ACCESS, Duration.ofMinutes(minutosAccess));
+        return generar(usuario, TIPO_ACCESS, Duration.ofMinutes(minutosAccess), null);
     }
 
-    public String generarRefreshToken(Usuario usuario) {
-        return generar(usuario, TIPO_REFRESH, Duration.ofDays(diasRefresh));
+    /** S4-02: el refresh token incluye su identificador único (jti), que se guarda en la base. */
+    public String generarRefreshToken(Usuario usuario, String jti) {
+        return generar(usuario, TIPO_REFRESH, getDuracionRefresh(), jti);
+    }
+
+    /** Cuánto dura un refresh token (7 días): AuthService lo usa para guardar su vencimiento. */
+    public Duration getDuracionRefresh() {
+        return Duration.ofDays(diasRefresh);
     }
 
     /** Segundos que dura el access token (se envía como "expiraEn"). */
@@ -92,9 +100,10 @@ public class JwtService {
         return claims;
     }
 
-    private String generar(Usuario usuario, String tipo, Duration duracion) {
+    private String generar(Usuario usuario, String tipo, Duration duracion, String jti) {
         Instant ahora = Instant.now();
         return Jwts.builder()
+                .id(jti)                                      // S4-02: solo el refresh lo usa (null = no se agrega)
                 .subject(usuario.getCorreo())                 // quién es
                 .claim("rol", usuario.getRol().name())        // qué puede hacer
                 .claim("tipo", tipo)                          // access o refresh

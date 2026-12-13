@@ -92,8 +92,7 @@ class JwtServiceTest {
     @Test
     @DisplayName("Un refresh token no sirve como access token")
     void refreshNoSirveComoAccess() {
-        String refresh = jwtService.generarRefreshToken(admin);
-
+        String refresh = jwtService.generarRefreshToken(admin, "jti-de-prueba");
         assertThrows(JwtException.class, () -> jwtService.validar(refresh, JwtService.TIPO_ACCESS));
     }
 }
