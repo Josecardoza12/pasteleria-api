@@ -26,8 +26,8 @@ class BoletaEntregaTest {
 
     private String token() throws Exception {
         String json = mvc.perform(post("/api/v1/auth/login")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
                         {"correo":"cliente@gmail.com","contrasena":"cliente123"}
                         """))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -35,7 +35,7 @@ class BoletaEntregaTest {
     }
 
     private static final String COMPRA = """
-        {"lineas":[{"codigo":"TC001","cantidad":1}],"cupon":null,
+        {"lineas":[{"codigo":"TC001","cantidad":1}],"cupon":null,"resultadoPago":"APROBADO",
         "entrega":{"destinatario":"Ana Pérez","direccion":"Av. Los Aromos 123",
         "region":"Región Metropolitana de Santiago","comuna":"Melipilla","telefono":"+56912345678"}}
         """;
@@ -45,7 +45,7 @@ class BoletaEntregaTest {
     void entregaPersisteYNoDependeDelPerfil() throws Exception {
         String token = token();
         String json = mvc.perform(post("/api/v1/boletas").header("Authorization", "Bearer " + token)
-                .contentType(MediaType.APPLICATION_JSON).content(COMPRA))
+                        .contentType(MediaType.APPLICATION_JSON).content(COMPRA))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.entrega.comuna").value("Melipilla"))
                 .andReturn().getResponse().getContentAsString();
@@ -76,7 +76,7 @@ class BoletaEntregaTest {
                 COMPRA.replace("Melipilla", "Concepción")
         }) {
             mvc.perform(post("/api/v1/boletas").header("Authorization", "Bearer " + token)
-                    .contentType(MediaType.APPLICATION_JSON).content(invalida))
+                            .contentType(MediaType.APPLICATION_JSON).content(invalida))
                     .andExpect(status().isBadRequest());
         }
         assertEquals(antes, boletas.count());

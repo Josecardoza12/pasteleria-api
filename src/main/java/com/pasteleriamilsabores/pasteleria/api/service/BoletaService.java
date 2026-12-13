@@ -1,6 +1,8 @@
 package com.pasteleriamilsabores.pasteleria.api.service;
 
 import com.pasteleriamilsabores.pasteleria.api.dto.BoletaRequest;
+import com.pasteleriamilsabores.pasteleria.api.dto.ResultadoPago;
+import com.pasteleriamilsabores.pasteleria.api.exception.PagoRechazadoException;
 import com.pasteleriamilsabores.pasteleria.api.dto.BoletaResponse;
 import com.pasteleriamilsabores.pasteleria.api.dto.LineaBoleta;
 import com.pasteleriamilsabores.pasteleria.api.dto.EntregaResponse;
@@ -55,6 +57,10 @@ public class BoletaService {
                     HttpStatus.BAD_REQUEST,
                     "La compra debe contener productos."
             );
+        }
+
+        if (request.resultadoPago() == null) {
+            throw new CampoInvalidoException("resultadoPago", "El resultado del pago simulado es obligatorio.");
         }
 
         String cupon = request.cupon() == null
@@ -168,8 +174,6 @@ public class BoletaService {
                 );
             }
 
-            producto.setStock(producto.getStock() - cantidad);
-
             DetalleBoleta detalle = new DetalleBoleta();
             detalle.setBoleta(boleta);
             detalle.setProducto(producto);
@@ -183,6 +187,16 @@ public class BoletaService {
         int descuento = cupon.equalsIgnoreCase("FELICES10")
                 ? (int) (subtotal * 10L / 100)
                 : 0;
+
+        // Solo se modifica el inventario después de validar toda la compra y el pago.
+        if (request.resultadoPago() == ResultadoPago.RECHAZADO) {
+            throw new PagoRechazadoException();
+        }
+
+        for (DetalleBoleta detalle : detalles) {
+            Producto producto = detalle.getProducto();
+            producto.setStock(producto.getStock() - detalle.getCantidad());
+        }
 
         boleta.setSubtotal(subtotal);
         boleta.setDescuento(descuento);

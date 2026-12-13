@@ -30,6 +30,16 @@ public class ManejadorErrores {
 
     private static final Logger log = LoggerFactory.getLogger(ManejadorErrores.class);
 
+    @ExceptionHandler(PagoRechazadoException.class)
+    public ResponseEntity<Map<String, Object>> pagoRechazado(PagoRechazadoException ex) {
+        return ResponseEntity.status(422).body(Map.of(
+                "status", 422,
+                "mensaje", ex.getMessage(),
+                "campos", Map.of(),
+                "codigo", "PAGO_RECHAZADO"
+        ));
+    }
+
     // 404: el recurso pedido no existe
     @ExceptionHandler(RecursoNoEncontradoException.class)
     public ResponseEntity<ErrorApi> noEncontrado(RecursoNoEncontradoException ex) {
