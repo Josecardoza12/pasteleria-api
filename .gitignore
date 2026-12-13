@@ -12,7 +12,11 @@ target/
 .settings
 .springBeans
 .sts4-cache
-
+### Secretos locales (S4-01): nunca subir claves ###
+.env
+.env.*
+*.local.properties
+application-local.properties
 ### IntelliJ IDEA ###
 .idea
 *.iws

@@ -26,6 +26,9 @@ public class JwtService {
     public static final String TIPO_ACCESS = "access";
     public static final String TIPO_REFRESH = "refresh";
 
+    /** Largo mínimo de la clave para HMAC-SHA256 (256 bits = 32 bytes). */
+    static final int LARGO_MINIMO_CLAVE = 32;
+
     private final SecretKey clave;
     private final long minutosAccess;
     private final long diasRefresh;
@@ -33,9 +36,30 @@ public class JwtService {
     public JwtService(@Value("${jwt.secret}") String secreto,
                       @Value("${jwt.access-minutos}") long minutosAccess,
                       @Value("${jwt.refresh-dias}") long diasRefresh) {
-        this.clave = Keys.hmacShaKeyFor(secreto.getBytes(StandardCharsets.UTF_8));
+        this.clave = crearClave(secreto);
         this.minutosAccess = minutosAccess;
         this.diasRefresh = diasRefresh;
+    }
+
+    /**
+     * S4-01: la clave ya no tiene valor por defecto en el código.
+     * Si falta o es muy corta, la API no arranca y explica qué hacer.
+     * HMAC-SHA256 exige al menos 256 bits: 32 caracteres.
+     */
+    private static SecretKey crearClave(String secreto) {
+        if (secreto == null || secreto.isBlank()) {
+            throw new IllegalStateException(
+                    "Falta la clave JWT. Define la variable de entorno JWT_SECRET "
+                            + "(mínimo " + LARGO_MINIMO_CLAVE + " caracteres) antes de iniciar la API. "
+                            + "Ver README, sección Configuración.");
+        }
+        byte[] bytes = secreto.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < LARGO_MINIMO_CLAVE) {
+            throw new IllegalStateException(
+                    "La clave JWT_SECRET es muy corta: tiene " + bytes.length
+                            + " caracteres y se necesitan al menos " + LARGO_MINIMO_CLAVE + ".");
+        }
+        return Keys.hmacShaKeyFor(bytes);
     }
 
     public String generarAccessToken(Usuario usuario) {
