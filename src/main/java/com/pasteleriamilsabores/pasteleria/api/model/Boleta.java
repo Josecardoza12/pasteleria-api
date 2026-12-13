@@ -43,6 +43,14 @@ public class Boleta {
     @JoinColumn(name = "usuario_id", nullable = false)
     private Usuario usuario;
 
+    // Columnas opcionales en BD para conservar boletas anteriores a J4-01.
+    @Embedded
+    private DatosEntrega entrega;
+
+    public DatosEntrega getEntrega() { return entrega; }
+
+    public void setEntrega(DatosEntrega entrega) { this.entrega = entrega; }
+
     @OneToMany(mappedBy = "boleta", cascade = CascadeType.ALL)
     private List<DetalleBoleta> detalles = new ArrayList<>();
 

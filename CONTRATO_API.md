@@ -5,7 +5,7 @@ Si algo de este archivo cambia, se anota primero en **Registro de cambios** (al 
 
 | Dato | Valor |
 |---|---|
-| Versión del contrato | 1.1 |
+| Versión del contrato | 1.2 (J4-01, propuesta para revisión) |
 | URL base (desarrollo) | `http://localhost:8080/api/v1` |
 | Swagger | `http://localhost:8080/swagger-ui.html` |
 | Frontend permitido (CORS) | `http://localhost:5173` |
@@ -237,24 +237,35 @@ Categorías iniciales (las mismas del catálogo de la Ev2):
 
 **BoletaRequest** - `POST /boletas` (el precio **no** viaja)
 ```json
-{ "lineas": [ { "codigo": "TC001", "cantidad": 2 },
-              { "codigo": "PI001", "cantidad": 1 } ],
-  "cupon": "FELICES10" }
+{
+  "lineas": [{"codigo":"TC001","cantidad":2}],
+  "cupon": null,
+  "entrega": {
+    "destinatario":"Ana Pérez", "direccion":"Av. Los Aromos 123",
+    "region":"Región Metropolitana de Santiago", "comuna":"Melipilla",
+    "telefono":"+56912345678"
+  }
+}
 ```
 
 **BoletaResponse** - respuesta de `POST` (201), `GET /boletas/{id}` y cada elemento de las listas
 ```json
 {
-  "id": 15, "fecha": "2026-11-20T15:30:00",
-  "cliente": { "run": "333333333", "nombre": "Cliente", "apellidos": "Mil Sabores", "correo": "cliente@gmail.com" },
-  "unidades": 3,
-  "subtotal": 95000, "descuento": 9500, "total": 85500, "cupon": "FELICES10",
-  "detalle": [
-    { "codigo": "TC001", "nombre": "Torta Cuadrada de Chocolate", "cantidad": 2, "precioUnitario": 45000, "subtotal": 90000 },
-    { "codigo": "PI001", "nombre": "Mousse de Chocolate", "cantidad": 1, "precioUnitario": 5000, "subtotal": 5000 }
-  ]
+  "id": 15, "fecha": "2026-12-13T15:30:00",
+  "subtotal": 90000, "descuento": 0, "total": 90000,
+  "entrega": {
+    "destinatario":"Ana Pérez", "direccion":"Av. Los Aromos 123",
+    "region":"Región Metropolitana de Santiago", "comuna":"Melipilla",
+    "telefono":"+56912345678"
+  },
+  "detalle": [{"codigo":"TC001","nombre":"Torta Cuadrada de Chocolate","cantidad":2,"precioUnitario":45000,"subtotal":90000}]
 }
 ```
+- Entrega obligatoria para nuevas compras; campos no vacíos. Longitudes máximas: destinatario 150, dirección 300, región/comuna 100, teléfono 12. Teléfono chileno de 9 dígitos (primer dígito 2–9), con prefijo +56 opcional, sin espacios.
+- Región y comuna deben coincidir con el catálogo de ubicaciones del frontend. Se replica en backend para validar la relación.
+- Error 400 utiliza el formato existente `status`, `mensaje`, `campos` (por ejemplo `entrega.telefono`).
+- Las boletas anteriores pueden devolver `entrega: null`. Los datos guardados no cambian al editar el perfil.
+- El carrito anterior no envía entrega; el flujo de compra React queda pendiente de integración J4-03. El resultado de pago simulado se agrega en J4-02.
 - La boleta se asocia al usuario del token, nunca a un id que mande el navegador.
 - `GET /boletas` devuelve las boletas de la más nueva a la más antigua.
 - Un cliente que pide una boleta ajena recibe 403.
@@ -310,3 +321,4 @@ Nunca se guarda la contraseña. Ante un 401, axios intenta una vez `POST /auth/r
 |---|---|---|---|
 | 19-11-2026 | 1.0 | Contrato inicial | José Cardoza |
 | 20-11-2026 | 1.1 | Productos: `GET`, `PUT` y `DELETE` pasan a usar `/productos/{id}`; se agrega `GET /productos/codigo/{codigo}` para buscar por código. Total: 25 endpoints. Se ajusta al código implementado en C3-04. | José Cardoza (acordado con Catalina Díaz) |
+| 13-12-2026 | 1.2 propuesta | J4-01: datos de entrega obligatorios y respuesta de boleta alineada al código real. | Juan (pendiente revisión de equipo) |

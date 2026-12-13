@@ -65,6 +65,7 @@ class BoletaRestriccionesTest {
 
         assertEquals(12L, respuesta.id());
         assertEquals(15000, respuesta.total());
+        assertNull(respuesta.entrega()); // Boleta anterior a J4-01.
     }
 
     @Test

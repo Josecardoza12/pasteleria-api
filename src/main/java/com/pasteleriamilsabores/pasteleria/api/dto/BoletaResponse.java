@@ -10,6 +10,7 @@ public record BoletaResponse(
         Integer subtotal,
         Integer descuento,
         Integer total,
+        EntregaResponse entrega,
         List<Detalle> detalle
 ) {
     public record Detalle(

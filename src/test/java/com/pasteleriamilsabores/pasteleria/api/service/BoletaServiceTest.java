@@ -4,6 +4,7 @@ package com.pasteleriamilsabores.pasteleria.api.service;
 import com.pasteleriamilsabores.pasteleria.api.dto.BoletaRequest;
 import com.pasteleriamilsabores.pasteleria.api.dto.BoletaResponse;
 import com.pasteleriamilsabores.pasteleria.api.dto.LineaBoleta;
+import com.pasteleriamilsabores.pasteleria.api.dto.EntregaRequest;
 import com.pasteleriamilsabores.pasteleria.api.model.Boleta;
 import com.pasteleriamilsabores.pasteleria.api.model.Producto;
 import com.pasteleriamilsabores.pasteleria.api.model.Usuario;
@@ -83,6 +84,11 @@ class BoletaServiceTest {
                 .thenAnswer(invocacion -> invocacion.getArgument(0));
     }
 
+    private EntregaRequest entregaValida() {
+        return new EntregaRequest("Ana Pérez", "Av. Los Aromos 123",
+                "Región Metropolitana de Santiago", "Melipilla", "+56912345678");
+    }
+
     @Test
     void compraExitosaDescuentaStock() {
         configurarUsuario();
@@ -96,11 +102,14 @@ class BoletaServiceTest {
 
         BoletaRequest request = new BoletaRequest(
                 List.of(new LineaBoleta("TC001", 2)),
-                null
+                null,
+                entregaValida()
         );
 
         BoletaResponse respuesta = boletaService.crear(request);
 
+        assertEquals("Melipilla", respuesta.entrega().comuna());
+        assertEquals("Ana Pérez", respuesta.entrega().destinatario());
         assertEquals(8, producto.getStock());
         assertEquals(30000, respuesta.subtotal());
         assertEquals(0, respuesta.descuento());
@@ -121,7 +130,8 @@ class BoletaServiceTest {
 
         BoletaRequest request = new BoletaRequest(
                 List.of(new LineaBoleta("TC001", 3)),
-                null
+                null,
+                entregaValida()
         );
 
         ResponseStatusException error = assertThrows(
@@ -144,7 +154,8 @@ class BoletaServiceTest {
 
         BoletaRequest request = new BoletaRequest(
                 List.of(new LineaBoleta("TC999", 1)),
-                null
+                null,
+                entregaValida()
         );
 
         ResponseStatusException error = assertThrows(
@@ -170,7 +181,8 @@ class BoletaServiceTest {
 
         BoletaRequest request = new BoletaRequest(
                 List.of(new LineaBoleta("TC001", 2)),
-                "FELICES10"
+                "FELICES10",
+                entregaValida()
         );
 
         BoletaResponse respuesta = boletaService.crear(request);
@@ -185,7 +197,8 @@ class BoletaServiceTest {
     void cuponInvalidoDevuelve400() {
         BoletaRequest request = new BoletaRequest(
                 List.of(new LineaBoleta("TC001", 1)),
-                "CUPONINVALIDO"
+                "CUPONINVALIDO",
+                entregaValida()
         );
 
         ResponseStatusException error = assertThrows(

@@ -1,8 +1,11 @@
- package com.pasteleriamilsabores.pasteleria.api.service;
+package com.pasteleriamilsabores.pasteleria.api.service;
 
 import com.pasteleriamilsabores.pasteleria.api.dto.BoletaRequest;
 import com.pasteleriamilsabores.pasteleria.api.dto.BoletaResponse;
 import com.pasteleriamilsabores.pasteleria.api.dto.LineaBoleta;
+import com.pasteleriamilsabores.pasteleria.api.dto.EntregaResponse;
+import com.pasteleriamilsabores.pasteleria.api.model.DatosEntrega;
+import com.pasteleriamilsabores.pasteleria.api.exception.CampoInvalidoException;
 import com.pasteleriamilsabores.pasteleria.api.model.Boleta;
 import com.pasteleriamilsabores.pasteleria.api.model.DetalleBoleta;
 import com.pasteleriamilsabores.pasteleria.api.model.Producto;
@@ -85,6 +88,17 @@ public class BoletaService {
                         "No se encontró el usuario autenticado."
                 ));
 
+        var entrega = request.entrega();
+        if (entrega == null) {
+            throw new CampoInvalidoException("entrega", "Los datos de entrega son obligatorios.");
+        }
+        if (!UbicacionesEntrega.regionValida(entrega.region())) {
+            throw new CampoInvalidoException("entrega.region", "Seleccione una región válida.");
+        }
+        if (!UbicacionesEntrega.comunaValida(entrega.region(), entrega.comuna())) {
+            throw new CampoInvalidoException("entrega.comuna", "La comuna no pertenece a la región seleccionada.");
+        }
+
         Map<String, Integer> cantidades = new LinkedHashMap<>();
 
         for (LineaBoleta linea : request.lineas()) {
@@ -113,6 +127,7 @@ public class BoletaService {
 
         Boleta boleta = new Boleta();
         boleta.setUsuario(usuario);
+        boleta.setEntrega(new DatosEntrega(entrega.destinatario().trim(), entrega.direccion().trim(), entrega.region().trim(), entrega.comuna().trim(), entrega.telefono().trim()));
         boleta.setCupon(cupon.isEmpty() ? null : cupon);
 
         List<DetalleBoleta> detalles = new ArrayList<>();
@@ -176,25 +191,7 @@ public class BoletaService {
 
         Boleta guardada = boletaRepository.save(boleta);
 
-        List<BoletaResponse.Detalle> respuestaDetalles =
-                guardada.getDetalles().stream()
-                        .map(detalle -> new BoletaResponse.Detalle(
-                                detalle.getProducto().getCodigo(),
-                                detalle.getProducto().getNombre(),
-                                detalle.getCantidad(),
-                                detalle.getPrecioUnitario(),
-                                detalle.getSubtotal()
-                        ))
-                        .toList();
-
-        return new BoletaResponse(
-                guardada.getId(),
-                guardada.getFecha(),
-                guardada.getSubtotal(),
-                guardada.getDescuento(),
-                guardada.getTotal(),
-                respuestaDetalles
-        );
+        return convertirRespuesta(guardada);
     }
 
     @Transactional(readOnly = true)
@@ -286,8 +283,14 @@ public class BoletaService {
                 boleta.getSubtotal(),
                 boleta.getDescuento(),
                 boleta.getTotal(),
+                convertirEntrega(boleta.getEntrega()),
                 detalles
         );
+    }
+
+    private EntregaResponse convertirEntrega(DatosEntrega entrega) {
+        if (entrega == null || entrega.getDestinatario() == null) return null;
+        return new EntregaResponse(entrega.getDestinatario(), entrega.getDireccion(), entrega.getRegion(), entrega.getComuna(), entrega.getTelefono());
     }
 
 }
