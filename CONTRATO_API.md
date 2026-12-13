@@ -1,16 +1,16 @@
 # Contrato de la API v1 - Pastelería Mil Sabores
 
-Acuerdo entre backend (`pasteleria-api`) y frontend (`PasteleriaReact`) para la Evaluación Parcial 3.
+Acuerdo entre backend (`pasteleria-api`) y frontend (`PasteleriaReact`) para la Evaluación Final Transversal.
 Si algo de este archivo cambia, se anota primero en **Registro de cambios** (al final) y se avisa al equipo.
 
 | Dato | Valor |
 |---|---|
-| Versión del contrato | 1.2 (J4-01, propuesta para revisión) |
+| Versión del contrato | 1.3 (S4-03) |
 | URL base (desarrollo) | `http://localhost:8080/api/v1` |
 | Swagger | `http://localhost:8080/swagger-ui.html` |
 | Frontend permitido (CORS) | `http://localhost:5173` |
 | Paquete base Java | `com.pasteleriamilsabores.pasteleria.api` |
-| Responsables | José Cardoza (S3), Catalina Díaz (C3), Juan Núñez (J3) |
+| Responsables | José Cardoza (S4), Catalina Díaz (C4), Juan Núñez (J4) |
 
 ---
 
@@ -37,10 +37,18 @@ Si algo de este archivo cambia, se anota primero en **Registro de cambios** (al 
 | 403 Forbidden | Hay sesión, pero el rol no tiene permiso |
 | 404 Not Found | El recurso no existe |
 | 409 Conflict | Choca con los datos actuales: duplicado, sin stock, categoría con productos |
+| 422 Unprocessable Content | El pago simulado fue rechazado (`codigo: PAGO_RECHAZADO`); no se crea boleta ni cambia el stock |
 
 ### Formato de error (ErrorApi)
 
-Todos los errores tienen la misma forma. React muestra `error.response.data.mensaje` y, si viene `campos`, pinta cada error bajo su input.
+Todos los errores tienen la misma forma (clase `ErrorApi`), también los 401 y 403 que responde Spring Security. React muestra `error.response.data.mensaje` y, si viene `campos`, pinta cada error bajo su input.
+
+| Campo | Tipo | Siempre | Descripción |
+|---|---|---|---|
+| `status` | número | Sí | Código HTTP |
+| `mensaje` | texto | Sí | Mensaje para mostrar al usuario |
+| `campos` | objeto | Sí | Un mensaje por campo inválido; `{}` si el error no es de un campo |
+| `codigo` | texto | No | Solo en errores que el frontend debe distinguir de otros con el mismo estado. Hoy: `PAGO_RECHAZADO` |
 
 ```json
 { "status": 400, "mensaje": "Revisa los datos marcados",
@@ -49,6 +57,11 @@ Todos los errores tienen la misma forma. React muestra `error.response.data.mens
 ```json
 { "status": 409, "mensaje": "No hay stock suficiente de «Torta Cuadrada de Frutas»: quedan 2 unidades.", "campos": {} }
 ```
+```json
+{ "status": 422, "mensaje": "El pago simulado fue rechazado. Puedes volver a intentarlo.", "campos": {}, "codigo": "PAGO_RECHAZADO" }
+```
+
+Swagger documenta en cada operación sus respuestas posibles (`@ApiResponses`) con el esquema `ErrorApi`.
 
 ---
 
@@ -59,8 +72,9 @@ Todos los errores tienen la misma forma. React muestra `error.response.data.mens
 | `usuario` | id · run único (7-9, con DV) · nombre máx. 50 · apellidos máx. 100 · correo único, máx. 100, `@duoc.cl`, `@profesor.duoc.cl` o `@gmail.com` · contrasena (hash BCrypt) · fecha_nacimiento opcional, no futura · region · comuna · direccion máx. 300 · rol | 1 usuario → N boletas | José |
 | `categoria` | id · slug único · nombre único, máx. 50 | 1 categoría → N productos | Catalina |
 | `producto` | id · codigo único, mín. 3 · nombre máx. 100 · descripcion máx. 500 · precio > 0 · stock ≥ 0 · stock_critico ≥ 0 · imagen | N productos → 1 categoría (`categoria_id`) | Catalina |
-| `boleta` | id (N° de boleta) · fecha · subtotal · descuento · total · cupon opcional | N boletas → 1 usuario (`usuario_id`) | Juan |
+| `boleta` | id (N° de boleta) · fecha · subtotal · descuento · total · cupon opcional · entrega_destinatario · entrega_direccion · entrega_region · entrega_comuna · entrega_telefono (copia al comprar; nulos en boletas antiguas) | N boletas → 1 usuario (`usuario_id`) | Juan |
 | `detalle_boleta` | id · cantidad ≥ 1 · precio_unitario (copia del precio al comprar) · subtotal | → 1 boleta (`boleta_id`) y → 1 producto (`producto_id`) | Juan |
+| `refresh_token` | id · jti único (UUID del refresh token) · expira_en · revocado · creado_en. No guarda el token completo | N tokens → 1 usuario (`usuario_id`, se borran al eliminar el usuario) | José |
 
 Las tablas las crea Hibernate a partir de las clases `@Entity` (`ddl-auto=update`). Los datos iniciales los carga `DatosIniciales`.
 
@@ -74,40 +88,47 @@ Las tablas las crea Hibernate a partir de las clases `@Entity` (`ddl-auto=update
 6. Stock crítico: `stock <= stockCritico`.
 7. Las contraseñas se guardan con BCrypt y **nunca** se devuelven en un JSON.
 8. El registro público siempre crea usuarios `CLIENTE`. Solo el administrador crea vendedores y administradores.
+9. Cada refresh token sirve **una sola vez**: `/auth/refresh` lo revoca y entrega uno nuevo. Reutilizar uno ya usado o revocado responde 401, también si llegan dos renovaciones simultáneas con el mismo token (solo una gana).
+10. `/auth/logout` revoca el refresh token. Un access token emitido antes sigue siendo válido hasta su vencimiento (máximo 15 minutos).
+11. La clave de firma JWT se lee de la variable de entorno `JWT_SECRET` (mínimo 32 caracteres); sin ella la API no arranca. No hay clave en el repositorio.
+12. Pago simulado: con `resultadoPago: RECHAZADO` la API responde 422 sin crear boleta ni detalle y sin tocar el stock.
 
 ---
 
-## 3. Endpoints (25)
+## 3. Endpoints (26)
 
 | # | Método | Ruta | Acceso | Entrada | Respuestas | Dueño |
 |---|---|---|---|---|---|---|
 | 1 | POST | `/auth/login` | Pública | LoginRequest | 200 · 400 · 401 | José |
 | 2 | POST | `/auth/registro` | Pública | RegistroRequest | 201 · 400 · 409 | José |
-| 3 | POST | `/auth/refresh` | Pública | RefreshRequest | 200 · 401 | José |
-| 4 | GET | `/auth/me` | Con sesión | - | 200 · 401 | José |
-| 5 | GET | `/usuarios?rol=` | ADMINISTRADOR | - | 200 · 401 · 403 | José |
-| 6 | GET | `/usuarios/{run}` | ADMINISTRADOR | - | 200 · 404 | José |
-| 7 | POST | `/usuarios` | ADMINISTRADOR | UsuarioRequest | 201 · 400 · 409 | José |
-| 8 | PUT | `/usuarios/{run}` | ADMINISTRADOR | UsuarioRequest | 200 · 400 · 404 · 409 | José |
-| 9 | DELETE | `/usuarios/{run}` | ADMINISTRADOR | - | 204 · 404 · 409 | José |
-| 10 | GET | `/categorias` | Pública | - | 200 | Catalina |
-| 11 | GET | `/categorias/{id}` | Pública | - | 200 · 404 | Catalina |
-| 12 | POST | `/categorias` | ADMINISTRADOR | CategoriaRequest | 201 · 400 · 409 | Catalina |
-| 13 | PUT | `/categorias/{id}` | ADMINISTRADOR | CategoriaRequest | 200 · 400 · 404 · 409 | Catalina |
-| 14 | DELETE | `/categorias/{id}` | ADMINISTRADOR | - | 204 · 404 · 409 | Catalina |
-| 15 | GET | `/productos?categoria=` | Pública | - | 200 | Catalina |
-| 16 | GET | `/productos/{id}` | Pública | - | 200 · 400 · 404 | Catalina |
-| 17 | GET | `/productos/codigo/{codigo}` | Pública | - | 200 · 404 | Catalina |
-| 18 | GET | `/productos/stock-critico` | ADMINISTRADOR, VENDEDOR | - | 200 · 401 · 403 | Catalina |
-| 19 | POST | `/productos` | ADMINISTRADOR | ProductoRequest | 201 · 400 · 409 | Catalina |
-| 20 | PUT | `/productos/{id}` | ADMINISTRADOR | ProductoRequest | 200 · 400 · 404 · 409 | Catalina |
-| 21 | DELETE | `/productos/{id}` | ADMINISTRADOR | - | 204 · 404 · 409 | Catalina |
-| 22 | POST | `/boletas` | CLIENTE | BoletaRequest | 201 · 400 · 401 · 403 · 404 · 409 | Juan |
-| 23 | GET | `/boletas/mias` | CLIENTE | - | 200 · 401 | Juan |
-| 24 | GET | `/boletas` | ADMINISTRADOR, VENDEDOR | - | 200 · 401 · 403 | Juan |
-| 25 | GET | `/boletas/{id}` | ADMINISTRADOR, VENDEDOR o el cliente dueño | - | 200 · 403 · 404 | Juan |
+| 3 | POST | `/auth/refresh` | Pública | RefreshRequest | 200 · 400 · 401 | José |
+| 4 | POST | `/auth/logout` | Pública | RefreshRequest | 204 · 400 | José |
+| 5 | GET | `/auth/me` | Con sesión | - | 200 · 401 | José |
+| 6 | GET | `/usuarios?rol=` | ADMINISTRADOR | - | 200 · 400 · 401 · 403 | José |
+| 7 | GET | `/usuarios/{run}` | ADMINISTRADOR | - | 200 · 401 · 403 · 404 | José |
+| 8 | POST | `/usuarios` | ADMINISTRADOR | UsuarioRequest | 201 · 400 · 401 · 403 · 409 | José |
+| 9 | PUT | `/usuarios/{run}` | ADMINISTRADOR | UsuarioRequest | 200 · 400 · 401 · 403 · 404 · 409 | José |
+| 10 | DELETE | `/usuarios/{run}` | ADMINISTRADOR | - | 204 · 401 · 403 · 404 · 409 | José |
+| 11 | GET | `/categorias` | Pública | - | 200 | Catalina |
+| 12 | GET | `/categorias/{id}` | Pública | - | 200 · 404 | Catalina |
+| 13 | POST | `/categorias` | ADMINISTRADOR | CategoriaRequest | 201 · 400 · 409 | Catalina |
+| 14 | PUT | `/categorias/{id}` | ADMINISTRADOR | CategoriaRequest | 200 · 400 · 404 · 409 | Catalina |
+| 15 | DELETE | `/categorias/{id}` | ADMINISTRADOR | - | 204 · 404 · 409 | Catalina |
+| 16 | GET | `/productos?categoria=` | Pública | - | 200 | Catalina |
+| 17 | GET | `/productos/{id}` | Pública | - | 200 · 400 · 404 | Catalina |
+| 18 | GET | `/productos/codigo/{codigo}` | Pública | - | 200 · 404 | Catalina |
+| 19 | GET | `/productos/stock-critico` | ADMINISTRADOR, VENDEDOR | - | 200 · 401 · 403 | Catalina |
+| 20 | POST | `/productos` | ADMINISTRADOR | ProductoRequest | 201 · 400 · 409 | Catalina |
+| 21 | PUT | `/productos/{id}` | ADMINISTRADOR | ProductoRequest | 200 · 400 · 404 · 409 | Catalina |
+| 22 | DELETE | `/productos/{id}` | ADMINISTRADOR | - | 204 · 404 · 409 | Catalina |
+| 23 | POST | `/boletas` | CLIENTE | BoletaRequest | 201 · 400 · 401 · 403 · 404 · 409 · 422 | Juan |
+| 24 | GET | `/boletas/mias` | CLIENTE | - | 200 · 401 | Juan |
+| 25 | GET | `/boletas` | ADMINISTRADOR, VENDEDOR | - | 200 · 401 · 403 | Juan |
+| 26 | GET | `/boletas/{id}` | ADMINISTRADOR, VENDEDOR o el cliente dueño | - | 200 · 403 · 404 | Juan |
 
-Cada dueño programa sus endpoints, los documenta en Swagger (`@Tag` y `@Operation`), escribe sus pruebas y entrega sus filas para la planilla de APIs (Anexo 3).
+Todas las rutas protegidas responden además 401 sin token o con token inválido, y 403 cuando el rol no tiene permiso.
+
+Cada dueño programa sus endpoints, los documenta en Swagger (`@Tag`, `@Operation` y `@ApiResponses`), escribe sus pruebas y entrega sus filas para la planilla de APIs (Anexo 3).
 
 ---
 
@@ -131,7 +152,7 @@ Cada dueño programa sus endpoints, los documenta en Swagger (`@Tag` y `@Operati
 }
 ```
 
-**RefreshRequest** - `POST /auth/refresh`
+**RefreshRequest** - `POST /auth/refresh` y `POST /auth/logout`
 ```json
 { "refreshToken": "eyJhbGciOiJIUzI1NiJ9..." }
 ```
@@ -152,8 +173,15 @@ Cada dueño programa sus endpoints, los documenta en Swagger (`@Tag` y `@Operati
 }
 ```
 - `expiraEn` está en segundos (900 = 15 minutos).
-- El access token dura **15 minutos**. El refresh token dura **7 días** y solo sirve en `/auth/refresh`.
-- Login con credenciales incorrectas: `401 { "mensaje": "Correo o contraseña incorrectos" }`.
+- El access token dura **15 minutos**. El refresh token dura **7 días** y solo sirve en `/auth/refresh` y `/auth/logout`.
+- **Rotación:** cada `refreshToken` sirve una sola vez. La respuesta de `/auth/refresh` trae un `refreshToken` nuevo que el frontend **debe guardar** en reemplazo del anterior. Usar el anterior otra vez responde 401.
+- Un access token no sirve en `/auth/refresh` (401): el JWT trae el claim `tipo` (`access` o `refresh`).
+- Login con credenciales incorrectas: `401 { "status": 401, "mensaje": "Correo o contraseña incorrectos", "campos": {} }`.
+- Refresh vencido, ya usado o revocado: `401 { "status": 401, "mensaje": "La sesión expiró o el token no es válido", "campos": {} }`.
+
+**Cerrar sesión** - `POST /auth/logout` con RefreshRequest
+- Revoca el refresh token y responde **204** sin cuerpo. También responde 204 si el token ya estaba vencido o revocado.
+- Es pública porque el access token puede estar vencido al cerrar sesión; sin el refresh token no se puede revocar la sesión de otro.
 
 ### 4.2 Usuarios (José, solo ADMINISTRADOR)
 
@@ -240,6 +268,7 @@ Categorías iniciales (las mismas del catálogo de la Ev2):
 {
   "lineas": [{"codigo":"TC001","cantidad":2}],
   "cupon": null,
+  "resultadoPago": "APROBADO",
   "entrega": {
     "destinatario":"Ana Pérez", "direccion":"Av. Los Aromos 123",
     "region":"Región Metropolitana de Santiago", "comuna":"Melipilla",
@@ -265,7 +294,8 @@ Categorías iniciales (las mismas del catálogo de la Ev2):
 - Región y comuna deben coincidir con el catálogo de ubicaciones del frontend. Se replica en backend para validar la relación.
 - Error 400 utiliza el formato existente `status`, `mensaje`, `campos` (por ejemplo `entrega.telefono`).
 - Las boletas anteriores pueden devolver `entrega: null`. Los datos guardados no cambian al editar el perfil.
-- El carrito anterior no envía entrega; el flujo de compra React queda pendiente de integración J4-03. El resultado de pago simulado se agrega en J4-02.
+- `resultadoPago` es obligatorio: `APROBADO` o `RECHAZADO`. Es un pago **simulado** para la demo; nunca se piden datos bancarios reales.
+- Pago rechazado: `422` con `codigo: "PAGO_RECHAZADO"` (ver ErrorApi). No se crea boleta ni detalle y el stock no cambia; el carrito se conserva para reintentar.
 - La boleta se asocia al usuario del token, nunca a un id que mande el navegador.
 - `GET /boletas` devuelve las boletas de la más nueva a la más antigua.
 - Un cliente que pide una boleta ajena recibe 403.
@@ -311,7 +341,7 @@ Se guarda en `localStorage`, clave `sesion`:
 ```json
 { "accessToken": "...", "refreshToken": "...", "usuario": { "run": "...", "nombre": "...", "rol": "CLIENTE" } }
 ```
-Nunca se guarda la contraseña. Ante un 401, axios intenta una vez `POST /auth/refresh`. Si falla, borra la sesión y lleva a `/login`.
+Nunca se guarda la contraseña. Ante un 401, axios intenta una vez `POST /auth/refresh` y guarda **los dos** tokens nuevos (el refresh anterior ya no sirve). Si falla, borra la sesión y lleva a `/login`. Al cerrar sesión, el frontend llama a `POST /auth/logout` con el refresh token y luego borra la sesión local, aunque la llamada falle.
 
 ---
 
@@ -321,4 +351,5 @@ Nunca se guarda la contraseña. Ante un 401, axios intenta una vez `POST /auth/r
 |---|---|---|---|
 | 19-11-2026 | 1.0 | Contrato inicial | José Cardoza |
 | 20-11-2026 | 1.1 | Productos: `GET`, `PUT` y `DELETE` pasan a usar `/productos/{id}`; se agrega `GET /productos/codigo/{codigo}` para buscar por código. Total: 25 endpoints. Se ajusta al código implementado en C3-04. | José Cardoza (acordado con Catalina Díaz) |
-| 13-12-2026 | 1.2 propuesta | J4-01: datos de entrega obligatorios y respuesta de boleta alineada al código real. | Juan (pendiente revisión de equipo) |
+| 13-12-2026 | 1.2 | J4-01: datos de entrega obligatorios y respuesta de boleta alineada al código real. | Juan Núñez |
+| 13-12-2026 | 1.3 | S4-01: clave JWT solo por variable `JWT_SECRET`. S4-02: rotación de refresh token (un solo uso, tabla `refresh_token`) y nuevo `POST /auth/logout` (204); total 26 endpoints. J4-02 + S4-03: `resultadoPago` en BoletaRequest y error 422 `PAGO_RECHAZADO` con el formato ErrorApi (campo opcional `codigo`). Respuestas 401/403 explícitas en usuarios y documentadas en Swagger con `@ApiResponses`. | José Cardoza (acordado con Juan Núñez y Catalina Díaz) |
