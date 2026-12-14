@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * S3-11: pruebas de JwtService (generación y verificación de tokens).
+ * S4-05: se agregan la clave obligatoria (S4-01) y el identificador jti del refresh token (S4-02).
  * No levanta Spring: se crea el servicio con new y una clave de prueba.
  */
 class JwtServiceTest {
@@ -93,6 +94,62 @@ class JwtServiceTest {
     @DisplayName("Un refresh token no sirve como access token")
     void refreshNoSirveComoAccess() {
         String refresh = jwtService.generarRefreshToken(admin, "jti-de-prueba");
+
         assertThrows(JwtException.class, () -> jwtService.validar(refresh, JwtService.TIPO_ACCESS));
+    }
+
+    // ---------- S4-05: clave obligatoria (S4-01) ----------
+
+    @Test
+    @DisplayName("Sin clave JWT el servicio no se crea y el mensaje explica qué variable falta")
+    void sinClaveNoArranca() {
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> new JwtService("", 15, 7));
+
+        assertTrue(error.getMessage().contains("JWT_SECRET"));
+    }
+
+    @Test
+    @DisplayName("Una clave nula o de puros espacios tampoco sirve")
+    void claveNulaOEnBlancoNoArranca() {
+        assertThrows(IllegalStateException.class, () -> new JwtService(null, 15, 7));
+        assertThrows(IllegalStateException.class, () -> new JwtService("     ", 15, 7));
+    }
+
+    @Test
+    @DisplayName("Una clave de menos de 32 caracteres no sirve para HMAC-SHA256")
+    void claveCortaNoArranca() {
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> new JwtService("clave-corta-de-prueba", 15, 7));
+
+        assertTrue(error.getMessage().contains("muy corta"));
+    }
+
+    // ---------- S4-05: identificador del refresh token (S4-02) ----------
+
+    @Test
+    @DisplayName("El refresh token lleva su identificador único (jti) y el tipo refresh")
+    void refreshLlevaJti() {
+        String refresh = jwtService.generarRefreshToken(admin, "jti-123");
+
+        Claims claims = jwtService.validar(refresh, JwtService.TIPO_REFRESH);
+
+        assertEquals("jti-123", claims.getId());
+        assertEquals("refresh", claims.get("tipo", String.class));
+        assertEquals("admin@gmail.com", claims.getSubject());
+    }
+
+    @Test
+    @DisplayName("El access token no lleva jti: solo el refresh se registra en la base")
+    void accessNoLlevaJti() {
+        Claims claims = jwtService.validar(jwtService.generarAccessToken(admin), JwtService.TIPO_ACCESS);
+
+        assertNull(claims.getId());
+    }
+
+    @Test
+    @DisplayName("El refresh token dura 7 días")
+    void refreshDura7Dias() {
+        assertEquals(java.time.Duration.ofDays(7), jwtService.getDuracionRefresh());
     }
 }

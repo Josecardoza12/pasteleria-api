@@ -23,21 +23,19 @@ import java.util.Map;
 
 /**
  * Convierte las excepciones de toda la API en respuestas ErrorApi.
- * Así React siempre recibe { status, mensaje, campos }.
+ * Así React siempre recibe { status, mensaje, campos } (y "codigo" solo en errores especiales).
  */
 @RestControllerAdvice
 public class ManejadorErrores {
 
     private static final Logger log = LoggerFactory.getLogger(ManejadorErrores.class);
 
+    // 422: el pago simulado fue rechazado (J4-02). Se diferencia del 409 de stock y del 400 de datos:
+    // no se creó boleta ni cambió el stock. "codigo" permite al frontend reconocerlo (S4-03).
     @ExceptionHandler(PagoRechazadoException.class)
-    public ResponseEntity<Map<String, Object>> pagoRechazado(PagoRechazadoException ex) {
-        return ResponseEntity.status(422).body(Map.of(
-                "status", 422,
-                "mensaje", ex.getMessage(),
-                "campos", Map.of(),
-                "codigo", "PAGO_RECHAZADO"
-        ));
+    public ResponseEntity<ErrorApi> pagoRechazado(PagoRechazadoException ex) {
+        return ResponseEntity.status(422)
+                .body(ErrorApi.conCodigo(422, ex.getMessage(), PagoRechazadoException.CODIGO));
     }
 
     // 404: el recurso pedido no existe
@@ -68,14 +66,14 @@ public class ManejadorErrores {
             campos.putIfAbsent(error.getField(), error.getDefaultMessage());
         }
         return ResponseEntity.badRequest()
-                .body(new ErrorApi(400, "Revisa los datos marcados", campos));
+                .body(ErrorApi.conCampos(400, "Revisa los datos marcados", campos));
     }
 
     // 400: un campo puntual inválido revisado en el servicio
     @ExceptionHandler(CampoInvalidoException.class)
     public ResponseEntity<ErrorApi> campoInvalido(CampoInvalidoException ex) {
         return ResponseEntity.badRequest()
-                .body(new ErrorApi(400, "Revisa los datos marcados", Map.of(ex.getCampo(), ex.getMessage())));
+                .body(ErrorApi.conCampos(400, "Revisa los datos marcados", Map.of(ex.getCampo(), ex.getMessage())));
     }
 
     // 400: tipo incorrecto en la ruta, por ejemplo /categorias/abc o ?rol=jefe

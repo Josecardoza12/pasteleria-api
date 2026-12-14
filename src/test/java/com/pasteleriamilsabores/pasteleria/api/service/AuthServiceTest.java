@@ -5,11 +5,13 @@ import com.pasteleriamilsabores.pasteleria.api.dto.LoginRequest;
 import com.pasteleriamilsabores.pasteleria.api.dto.RefreshRequest;
 import com.pasteleriamilsabores.pasteleria.api.dto.RegistroRequest;
 import com.pasteleriamilsabores.pasteleria.api.exception.ConflictoException;
+import com.pasteleriamilsabores.pasteleria.api.model.RefreshToken;
 import com.pasteleriamilsabores.pasteleria.api.model.Rol;
 import com.pasteleriamilsabores.pasteleria.api.model.Usuario;
 import com.pasteleriamilsabores.pasteleria.api.repository.RefreshTokenRepository;
 import com.pasteleriamilsabores.pasteleria.api.repository.UsuarioRepository;
 import com.pasteleriamilsabores.pasteleria.api.security.JwtService;
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,12 +20,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Optional;
 
@@ -35,6 +40,7 @@ import static org.mockito.Mockito.*;
 /**
  * S3-11: pruebas de AuthService (login, registro y renovación).
  * S4-02: el refresh token se registra en RefreshTokenRepository y sirve una sola vez.
+ * S4-05: registro del jti, refresh sin jti, cierre de sesión y conflicto de concurrencia.
  * Los repositorios y el AuthenticationManager son simulados (Mockito);
  * BCrypt y JwtService son reales para comprobar el cifrado y los tokens.
  */
@@ -175,5 +181,98 @@ class AuthServiceTest {
         String accessToken = jwtService.generarAccessToken(admin);
 
         assertThrows(JwtException.class, () -> authService.refrescar(new RefreshRequest(accessToken)));
+    }
+
+    // ---------- S4-05: registro, rotación y cierre de sesión ----------
+
+    @Test
+    @DisplayName("Login: guarda el refresh token en la base con su jti, su dueño y su vencimiento")
+    void loginRegistraRefreshToken() {
+        when(usuarioRepository.findByCorreo("admin@gmail.com")).thenReturn(Optional.of(admin));
+
+        AuthResponse respuesta = authService.login(new LoginRequest("admin@gmail.com", "admin123"));
+
+        ArgumentCaptor<RefreshToken> captor = ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokenRepository).save(captor.capture());
+        RefreshToken guardado = captor.getValue();
+
+        // El jti guardado es el mismo que viaja dentro del refresh token entregado
+        Claims claims = jwtService.validar(respuesta.refreshToken(), JwtService.TIPO_REFRESH);
+        assertEquals(claims.getId(), guardado.getJti());
+        assertSame(admin, guardado.getUsuario());
+        assertFalse(guardado.isRevocado());
+
+        // Vence en 7 días (se da un margen de 1 minuto por el tiempo que tarda la prueba)
+        Instant esperado = Instant.now().plus(Duration.ofDays(7));
+        assertTrue(Duration.between(guardado.getExpiraEn(), esperado).abs().toMinutes() < 1);
+    }
+
+    @Test
+    @DisplayName("Cada login entrega un refresh token con un jti distinto")
+    void cadaLoginTieneJtiDistinto() {
+        when(usuarioRepository.findByCorreo("admin@gmail.com")).thenReturn(Optional.of(admin));
+
+        String primero = authService.login(new LoginRequest("admin@gmail.com", "admin123")).refreshToken();
+        String segundo = authService.login(new LoginRequest("admin@gmail.com", "admin123")).refreshToken();
+
+        assertNotEquals(jwtService.validar(primero, JwtService.TIPO_REFRESH).getId(),
+                jwtService.validar(segundo, JwtService.TIPO_REFRESH).getId());
+    }
+
+    @Test
+    @DisplayName("Refresh sin jti (token antiguo): 401 sin tocar la base")
+    void refreshSinJti() {
+        String refreshSinJti = jwtService.generarRefreshToken(admin, null);
+
+        assertThrows(JwtException.class, () -> authService.refrescar(new RefreshRequest(refreshSinJti)));
+        verify(refreshTokenRepository, never()).revocarSiVigente(any(), any());
+    }
+
+    @Test
+    @DisplayName("Refresh vencido: 401 sin tocar la base")
+    void refreshVencido() {
+        // Un servicio con -1 día genera refresh tokens que ya nacen vencidos
+        JwtService servicioVencido = new JwtService(SECRETO, 15, -1);
+        String vencido = servicioVencido.generarRefreshToken(admin, "jti-vencido");
+
+        assertThrows(JwtException.class, () -> authService.refrescar(new RefreshRequest(vencido)));
+        verify(refreshTokenRepository, never()).revocarSiVigente(any(), any());
+    }
+
+    @Test
+    @DisplayName("Si la base no puede bloquear la fila (otra renovación simultánea): 401, no 500")
+    void refreshConConflictoDeConcurrencia() {
+        when(refreshTokenRepository.revocarSiVigente(eq("jti-ocupado"), any()))
+                .thenThrow(new CannotAcquireLockException("La fila está bloqueada por otra transacción"));
+        String refreshToken = jwtService.generarRefreshToken(admin, "jti-ocupado");
+
+        assertThrows(JwtException.class, () -> authService.refrescar(new RefreshRequest(refreshToken)));
+        verify(usuarioRepository, never()).findByCorreo(any());
+    }
+
+    @Test
+    @DisplayName("Cerrar sesión revoca el refresh token en la base")
+    void cerrarSesionRevoca() {
+        String refreshToken = jwtService.generarRefreshToken(admin, "jti-logout");
+
+        authService.cerrarSesion(new RefreshRequest(refreshToken));
+
+        verify(refreshTokenRepository).revocarSiVigente(eq("jti-logout"), any());
+    }
+
+    @Test
+    @DisplayName("Cerrar sesión con un token inválido no falla y no toca la base")
+    void cerrarSesionConTokenInvalido() {
+        assertDoesNotThrow(() -> authService.cerrarSesion(new RefreshRequest("esto-no-es-un-jwt")));
+        verify(refreshTokenRepository, never()).revocarSiVigente(any(), any());
+    }
+
+    @Test
+    @DisplayName("Cerrar sesión con un access token no revoca nada")
+    void cerrarSesionConAccessToken() {
+        String accessToken = jwtService.generarAccessToken(admin);
+
+        assertDoesNotThrow(() -> authService.cerrarSesion(new RefreshRequest(accessToken)));
+        verify(refreshTokenRepository, never()).revocarSiVigente(any(), any());
     }
 }

@@ -12,6 +12,7 @@ import com.pasteleriamilsabores.pasteleria.api.repository.UsuarioRepository;
 import com.pasteleriamilsabores.pasteleria.api.security.JwtService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -95,7 +96,14 @@ public class AuthService {
         }
 
         // UPDATE atómico: ante dos renovaciones simultáneas con el mismo token, solo una gana
-        int revocados = refreshTokenRepository.revocarSiVigente(jti, Instant.now());
+        int revocados;
+        try {
+            revocados = refreshTokenRepository.revocarSiVigente(jti, Instant.now());
+        } catch (ConcurrencyFailureException e) {
+            // S4-05: la base no pudo bloquear la fila porque otra renovación la está usando.
+            // Se trata igual que un token ya usado: 401, nunca un 500.
+            revocados = 0;
+        }
         if (revocados == 0) {
             throw new JwtException("El refresh token ya fue usado o fue revocado");
         }
