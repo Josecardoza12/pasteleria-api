@@ -98,11 +98,21 @@ public class ProductoService {
 
         producto.setCodigo(codigo);
         producto.setNombre(datos.nombre().trim());
-        producto.setDescripcion(datos.descripcion());
+
+        // C4-01: conservar la descripción si no se envía.
+        if (datos.descripcion() != null) {
+            producto.setDescripcion(datos.descripcion());
+        }
+
         producto.setPrecio(datos.precio());
         producto.setStock(datos.stock());
         producto.setStockCritico(datos.stockCritico());
-        producto.setImagen(datos.imagen());
+
+        // C4-01: conservar la imagen si no se envía.
+        if (datos.imagen() != null) {
+            producto.setImagen(datos.imagen());
+        }
+
         producto.setCategoria(categoria);
 
         return ProductoDTO.desdeEntidad(productoRepository.save(producto));

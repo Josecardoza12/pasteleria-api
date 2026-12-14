@@ -236,7 +236,7 @@ class ProductoServiceTest {
         verify(productoRepository).findStockCritico();
     }
 
-    // C3-10: actualizar un producto existente.
+    // C3-10 y C4-01: actualizar un producto existente.
     @Test
     void debeActualizarProductoExistente() {
 
@@ -261,6 +261,17 @@ class ProductoServiceTest {
         assertEquals("Torta de Vainilla", resultado.nombre());
         assertEquals(25000, resultado.precio());
 
+        // C4-01: comprobar que los valores nuevos se actualizan.
+        assertEquals(
+                "Torta de vainilla artesanal",
+                resultado.descripcion()
+        );
+
+        assertEquals(
+                "/img/torta-vainilla.jpg",
+                resultado.imagen()
+        );
+
         verify(productoRepository)
                 .save(producto);
     }
@@ -279,5 +290,57 @@ class ProductoServiceTest {
 
         verify(productoRepository)
                 .delete(producto);
+    }
+
+    // C4-01: conservar descripción e imagen al actualizar.
+    @Test
+    void debeConservarDescripcionEImagenAlActualizar() {
+
+        ProductoRequest datosActualizados = new ProductoRequest(
+                "TC002",
+                "Torta actualizada",
+                null,
+                35000,
+                8,
+                3,
+                null,
+                "cuadradas"
+        );
+
+        when(productoRepository.findById(1L))
+                .thenReturn(Optional.of(producto));
+
+        when(productoRepository.findByCodigo("TC002"))
+                .thenReturn(Optional.empty());
+
+        when(categoriaRepository.findBySlug("cuadradas"))
+                .thenReturn(Optional.of(categoria));
+
+        when(productoRepository.save(any(Producto.class)))
+                .thenAnswer(invocacion ->
+                        invocacion.getArgument(0)
+                );
+
+        ProductoDTO resultado =
+                productoService.actualizar(1L, datosActualizados);
+
+        assertEquals("TC002", resultado.codigo());
+        assertEquals("Torta actualizada", resultado.nombre());
+        assertEquals(35000, resultado.precio());
+        assertEquals(8, resultado.stock());
+
+        // Comprobar que se conservan los valores anteriores.
+        assertEquals(
+                "Torta de chocolate artesanal",
+                resultado.descripcion()
+        );
+
+        assertEquals(
+                "/img/torta-chocolate.jpg",
+                resultado.imagen()
+        );
+
+        verify(productoRepository)
+                .save(producto);
     }
 }
